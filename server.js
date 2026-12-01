@@ -4,6 +4,7 @@ const express = require("express");
 const pool = require("./db/pool");
 
 const app = express();
+const route = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next);
 app.use(express.json({ limit: "2mb" }));
 
 app.get("/api/health", async (req, res) => {
@@ -15,18 +16,18 @@ app.get("/api/health", async (req, res) => {
   }
 });
 
-app.get("/api/lessons", async (req, res) => {
+app.get("/api/lessons", route(async (req, res) => {
   const { rows } = await pool.query("SELECT id, title, emoji, skill FROM lessons ORDER BY id");
   res.json(rows);
-});
+}));
 
-app.get("/api/state/:deviceId", async (req, res) => {
+app.get("/api/state/:deviceId", route(async (req, res) => {
   const { rows } = await pool.query("SELECT state, updated_at FROM devices WHERE id = $1", [req.params.deviceId]);
   if (!rows.length) return res.status(404).json({ error: "not found" });
   res.json(rows[0]);
-});
+}));
 
-app.put("/api/state/:deviceId", async (req, res) => {
+app.put("/api/state/:deviceId", route(async (req, res) => {
   const id = req.params.deviceId;
   const s = req.body || {};
   const db = await pool.connect();
@@ -53,16 +54,22 @@ app.put("/api/state/:deviceId", async (req, res) => {
     await db.query("COMMIT");
     res.json({ ok: true });
   } catch (err) {
-    await db.query("ROLLBACK");
+    await db.query("ROLLBACK").catch(() => {});
     res.status(400).json({ ok: false, error: err.message });
   } finally {
     db.release();
   }
-});
+}));
 
 const PUBLIC = new Set(["/", "/index.html", "/styles.css", "/icon.svg", "/app.js", "/content.js", "/curriculum-anglo.js", "/curriculum-franco.js", "/i18n.js", "/i18n-curriculum-fr.js"]);
 app.use((req, res, next) => (PUBLIC.has(req.path) ? next() : res.status(404).end()));
 app.use(express.static(__dirname, { index: "index.html", dotfiles: "ignore" }));
 
+app.use((err, req, res, next) => {
+  console.error(err);
+  res.status(500).json({ ok: false, error: "server error" });
+});
+
 const port = +process.env.PORT || 8080;
-app.listen(port, () => console.log(`Lexora running at http://localhost:${port}`));
+const host = process.env.HOST || "127.0.0.1";
+app.listen(port, host, () => console.log(`Lexora running at http://${host}:${port}`));
