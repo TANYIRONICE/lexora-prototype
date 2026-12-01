@@ -54,9 +54,11 @@
   localStorage.setItem(DEVICE_KEY, deviceId);
   const DIRTY_KEY = "lexora_unsynced";
   let remoteOn = false, pushTimer = null;
-  const sendRemote = () => {
+  const sendRemote = (unloading) => {
     pushTimer = null;
-    return fetch(`/api/state/${deviceId}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(S), keepalive: true })
+    const body = JSON.stringify(S);
+    // Browsers reject keepalive requests over 64 KiB, so only use it when the page is going away.
+    return fetch(`/api/state/${deviceId}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body, keepalive: !!unloading && body.length < 60000 })
       .then((r) => { if (!r.ok) throw new Error(r.status); localStorage.removeItem(DIRTY_KEY); })
       .catch(() => {});
   };
@@ -64,9 +66,9 @@
     localStorage.setItem(DIRTY_KEY, "1");
     if (!remoteOn) return;
     clearTimeout(pushTimer);
-    if (now) sendRemote(); else pushTimer = setTimeout(sendRemote, 300);
+    if (now) sendRemote(true); else pushTimer = setTimeout(sendRemote, 300);
   }
-  window.addEventListener("pagehide", () => { if (pushTimer) { clearTimeout(pushTimer); sendRemote(); } });
+  window.addEventListener("pagehide", () => { if (pushTimer) { clearTimeout(pushTimer); sendRemote(true); } });
   async function connectRemote() {
     try {
       const health = await fetch("/api/health");
