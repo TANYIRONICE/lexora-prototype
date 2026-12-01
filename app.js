@@ -73,8 +73,9 @@
     try {
       const health = await fetch("/api/health");
       if (!health.ok || !(await health.json()).ok) return;
-      remoteOn = true;
       const res = await fetch(`/api/state/${deviceId}`);
+      if (!res.ok && res.status !== 404) return;
+      remoteOn = true;
       if (res.ok && !S.profiles.length && !localStorage.getItem(DIRTY_KEY)) {
         const { state } = await res.json();
         if (state && state.profiles && state.profiles.length) { S = state; localStorage.setItem(KEY, JSON.stringify(S)); router(); return; }
