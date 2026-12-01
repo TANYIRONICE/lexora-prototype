@@ -48,6 +48,7 @@
   function save() { localStorage.setItem(KEY, JSON.stringify(S)); pushRemote(); }
 
   // ---------- optional server sync (only when served by server.js) ----------
+  const SERVER_SYNC = location.protocol.startsWith("http") && !location.hostname.endsWith("github.io");
   const DEVICE_KEY = "lexora_device_id";
   const deviceId = localStorage.getItem(DEVICE_KEY) || (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
   localStorage.setItem(DEVICE_KEY, deviceId);
@@ -278,7 +279,7 @@
   });
 
   // ---------- shell ----------
-  const banner = () => `<div class="banner">${t("banner")}</div>`;
+  const banner = () => `<div class="banner">${t(SERVER_SYNC ? "bannerSynced" : "banner")}</div>`;
   function languageSheet(scope) {
     const old = $("#language-sheet"); if (old) old.remove();
     app.insertAdjacentHTML("beforeend", `<div class="sheet-scrim" id="language-sheet" data-lang-close><div class="language-sheet"><b>${t("language")}</b>${window.LEXORA_I18N.langs.map((l) => `<button class="language-option" data-lang-choice="${l.code}" data-scope="${scope}">${l.code === curLang() ? "✓ " : ""}${l.name}</button>`).join("")}</div></div>`);
@@ -348,7 +349,7 @@
       <div class="field"><label>${t("language")}</label>${langSelect("profile-lang", S.lang || "en")}</div>
       <label class="check"><input type="checkbox" id="ok"> ${t("terms")}</label>
       <button class="btn" id="go" disabled>${t("create")}</button>
-      <p class="small muted">${t("prototypeNote")}</p></div>`);
+      <p class="small muted">${t(SERVER_SYNC ? "prototypeNoteSynced" : "prototypeNote")}</p></div>`);
     const upd = () => { $("#go").disabled = !($("#nm").value.trim() && $("#ok").checked); };
     $("#nm").oninput = upd; $("#ok").onchange = upd;
     $$(".seg button").forEach((b) => b.onclick = () => { mode = b.dataset.m; $$(".seg button").forEach((x) => x.classList.toggle("on", x === b)); });
@@ -1080,5 +1081,5 @@
   }
   window.addEventListener("hashchange", router);
   router();
-  if (location.protocol.startsWith("http") && !location.hostname.endsWith("github.io")) connectRemote();
+  if (SERVER_SYNC) connectRemote();
 })();
