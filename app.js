@@ -51,23 +51,32 @@
   const DEVICE_KEY = "lexora_device_id";
   const deviceId = localStorage.getItem(DEVICE_KEY) || (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
   localStorage.setItem(DEVICE_KEY, deviceId);
+  const DIRTY_KEY = "lexora_unsynced";
   let remoteOn = false, pushTimer = null;
-  function pushRemote() {
+  const sendRemote = () => {
+    pushTimer = null;
+    return fetch(`/api/state/${deviceId}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(S), keepalive: true })
+      .then((r) => { if (!r.ok) throw new Error(r.status); localStorage.removeItem(DIRTY_KEY); })
+      .catch(() => {});
+  };
+  function pushRemote(now) {
+    localStorage.setItem(DIRTY_KEY, "1");
     if (!remoteOn) return;
     clearTimeout(pushTimer);
-    pushTimer = setTimeout(() => fetch(`/api/state/${deviceId}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(S) }).catch(() => {}), 300);
+    if (now) sendRemote(); else pushTimer = setTimeout(sendRemote, 300);
   }
+  window.addEventListener("pagehide", () => { if (pushTimer) { clearTimeout(pushTimer); sendRemote(); } });
   async function connectRemote() {
     try {
       const health = await fetch("/api/health");
       if (!health.ok || !(await health.json()).ok) return;
       remoteOn = true;
       const res = await fetch(`/api/state/${deviceId}`);
-      if (res.ok && !S.profiles.length) {
+      if (res.ok && !S.profiles.length && !localStorage.getItem(DIRTY_KEY)) {
         const { state } = await res.json();
         if (state && state.profiles && state.profiles.length) { S = state; localStorage.setItem(KEY, JSON.stringify(S)); router(); return; }
       }
-      pushRemote();
+      pushRemote(true);
     } catch {}
   }
   const active = () => S.profiles.find((p) => p.id === S.activeId);
@@ -973,7 +982,7 @@
   }
   function deleteAll() {
     if (!confirm(t("deleteConfirm"))) return;
-    localStorage.removeItem(KEY); sessionStorage.clear(); S = fresh(); pushRemote(); toast(t("allDeleted")); go("#/welcome");
+    localStorage.removeItem(KEY); sessionStorage.clear(); S = fresh(); pushRemote(true); toast(t("allDeleted")); go("#/welcome");
   }
 
   function parentArea() {
