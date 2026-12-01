@@ -45,7 +45,31 @@
       return state;
     } catch { return fresh(); }
   }
-  function save() { localStorage.setItem(KEY, JSON.stringify(S)); }
+  function save() { localStorage.setItem(KEY, JSON.stringify(S)); pushRemote(); }
+
+  // ---------- optional server sync (only when served by server.js) ----------
+  const DEVICE_KEY = "lexora_device_id";
+  const deviceId = localStorage.getItem(DEVICE_KEY) || (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+  localStorage.setItem(DEVICE_KEY, deviceId);
+  let remoteOn = false, pushTimer = null;
+  function pushRemote() {
+    if (!remoteOn) return;
+    clearTimeout(pushTimer);
+    pushTimer = setTimeout(() => fetch(`/api/state/${deviceId}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(S) }).catch(() => {}), 300);
+  }
+  async function connectRemote() {
+    try {
+      const health = await fetch("/api/health");
+      if (!health.ok || !(await health.json()).ok) return;
+      remoteOn = true;
+      const res = await fetch(`/api/state/${deviceId}`);
+      if (res.ok && !S.profiles.length) {
+        const { state } = await res.json();
+        if (state && state.profiles && state.profiles.length) { S = state; localStorage.setItem(KEY, JSON.stringify(S)); router(); return; }
+      }
+      pushRemote();
+    } catch {}
+  }
   const active = () => S.profiles.find((p) => p.id === S.activeId);
   const langInfo = (code) => window.LEXORA_I18N.langs.find((l) => l.code === code) || window.LEXORA_I18N.langs[0];
   const curLang = () => (active() && active().lang) || S.lang || "en";
@@ -949,7 +973,7 @@
   }
   function deleteAll() {
     if (!confirm(t("deleteConfirm"))) return;
-    localStorage.removeItem(KEY); sessionStorage.clear(); S = fresh(); toast(t("allDeleted")); go("#/welcome");
+    localStorage.removeItem(KEY); sessionStorage.clear(); S = fresh(); pushRemote(); toast(t("allDeleted")); go("#/welcome");
   }
 
   function parentArea() {
@@ -1047,4 +1071,5 @@
   }
   window.addEventListener("hashchange", router);
   router();
+  if (location.protocol.startsWith("http") && !location.hostname.endsWith("github.io")) connectRemote();
 })();
