@@ -45,7 +45,44 @@
       return state;
     } catch { return fresh(); }
   }
-  function save() { localStorage.setItem(KEY, JSON.stringify(S)); }
+  function save() { localStorage.setItem(KEY, JSON.stringify(S)); pushRemote(); }
+
+  // ---------- optional server sync (only when served by server.js) ----------
+  const SERVER_SYNC = location.protocol.startsWith("http") && !location.hostname.endsWith("github.io");
+  const DEVICE_KEY = "lexora_device_id";
+  const deviceId = localStorage.getItem(DEVICE_KEY) || (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+  localStorage.setItem(DEVICE_KEY, deviceId);
+  const DIRTY_KEY = "lexora_unsynced";
+  let remoteOn = false, pushTimer = null;
+  const sendRemote = (unloading) => {
+    pushTimer = null;
+    const body = JSON.stringify(S);
+    // Browsers reject keepalive requests over 64 KiB, so only use it when the page is going away.
+    return fetch(`/api/state/${deviceId}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body, keepalive: !!unloading && body.length < 60000 })
+      .then((r) => { if (!r.ok) throw new Error(r.status); localStorage.removeItem(DIRTY_KEY); })
+      .catch(() => {});
+  };
+  function pushRemote(now) {
+    localStorage.setItem(DIRTY_KEY, "1");
+    if (!remoteOn) return;
+    clearTimeout(pushTimer);
+    if (now) sendRemote(true); else pushTimer = setTimeout(sendRemote, 300);
+  }
+  window.addEventListener("pagehide", () => { if (pushTimer) { clearTimeout(pushTimer); sendRemote(true); } });
+  async function connectRemote() {
+    try {
+      const health = await fetch("/api/health");
+      if (!health.ok || !(await health.json()).ok) return;
+      const res = await fetch(`/api/state/${deviceId}`);
+      if (!res.ok && res.status !== 404) return;
+      remoteOn = true;
+      if (res.ok && !S.profiles.length && !localStorage.getItem(DIRTY_KEY)) {
+        const { state } = await res.json();
+        if (state && state.profiles && state.profiles.length) { S = state; localStorage.setItem(KEY, JSON.stringify(S)); router(); return; }
+      }
+      pushRemote(true);
+    } catch {}
+  }
   const active = () => S.profiles.find((p) => p.id === S.activeId);
   const langInfo = (code) => window.LEXORA_I18N.langs.find((l) => l.code === code) || window.LEXORA_I18N.langs[0];
   const curLang = () => (active() && active().lang) || S.lang || "en";
@@ -245,7 +282,7 @@
   });
 
   // ---------- shell ----------
-  const banner = () => `<div class="banner">${t("banner")}</div>`;
+  const banner = () => `<div class="banner">${t(SERVER_SYNC ? "bannerSynced" : "banner")}</div>`;
   function languageSheet(scope) {
     const old = $("#language-sheet"); if (old) old.remove();
     app.insertAdjacentHTML("beforeend", `<div class="sheet-scrim" id="language-sheet" data-lang-close><div class="language-sheet"><b>${t("language")}</b>${window.LEXORA_I18N.langs.map((l) => `<button class="language-option" data-lang-choice="${l.code}" data-scope="${scope}">${l.code === curLang() ? "✓ " : ""}${l.name}</button>`).join("")}</div></div>`);
@@ -315,7 +352,7 @@
       <div class="field"><label>${t("language")}</label>${langSelect("profile-lang", S.lang || "en")}</div>
       <label class="check"><input type="checkbox" id="ok"> ${t("terms")}</label>
       <button class="btn" id="go" disabled>${t("create")}</button>
-      <p class="small muted">${t("prototypeNote")}</p></div>`);
+      <p class="small muted">${t(SERVER_SYNC ? "prototypeNoteSynced" : "prototypeNote")}</p></div>`);
     const upd = () => { $("#go").disabled = !($("#nm").value.trim() && $("#ok").checked); };
     $("#nm").oninput = upd; $("#ok").onchange = upd;
     $$(".seg button").forEach((b) => b.onclick = () => { mode = b.dataset.m; $$(".seg button").forEach((x) => x.classList.toggle("on", x === b)); });
@@ -949,7 +986,7 @@
   }
   function deleteAll() {
     if (!confirm(t("deleteConfirm"))) return;
-    localStorage.removeItem(KEY); sessionStorage.clear(); S = fresh(); toast(t("allDeleted")); go("#/welcome");
+    localStorage.removeItem(KEY); sessionStorage.clear(); S = fresh(); pushRemote(true); toast(t("allDeleted")); go("#/welcome");
   }
 
   function parentArea() {
@@ -1047,4 +1084,5 @@
   }
   window.addEventListener("hashchange", router);
   router();
+  if (SERVER_SYNC) connectRemote();
 })();
